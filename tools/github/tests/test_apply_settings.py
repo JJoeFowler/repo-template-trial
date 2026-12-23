@@ -46,7 +46,7 @@ class FakeGitHub:
         self.codeql_analysis_ready = True
         self.analysis_head = self.head
         self.analysis_error = ""
-        self.analysis_created = "2026-01-02T00:00:00Z"
+        self.analysis_key = ".github/workflows/codeql.yml:analyze"
         self.other_analyses: list[dict[str, Any]] = []
         self.other_check_runs: list[dict[str, Any]] = []
         self.reads: list[str] = []
@@ -59,7 +59,7 @@ class FakeGitHub:
         self.switches: set[str] = set()
         self.repository: dict[str, Any] = {"allow_merge_commit": True}
         self.workflow: dict[str, Any] = {"default_workflow_permissions": "write"}
-        self.code_scanning: dict[str, Any] = {"state": "not-configured"}
+        self.code_scanning: dict[str, Any] = {"state": "configured"}
 
     def __call__(self, method: str, path: str, body: Any = None) -> Any:
         """Answer one API call, recording every call that would write."""
@@ -102,7 +102,10 @@ class FakeGitHub:
                 ],
             }
         if rest.startswith("code-scanning/analyses?"):
-            if not self.codeql_analysis_ready or self.code_scanning_delay:
+            if self.first_scan_delay:
+                self.first_scan_delay -= 1
+                raise settings.NotFoundError(rest)
+            if not self.codeql_analysis_ready:
                 raise settings.NotFoundError(rest)
             return [
                 {
@@ -111,7 +114,8 @@ class FakeGitHub:
                     "tool": {"name": "CodeQL"},
                     "error": self.analysis_error,
                     "category": "python",
-                    "created_at": self.analysis_created,
+                    "created_at": "2026-01-02T00:00:00Z",
+                    "analysis_key": self.analysis_key,
                 },
                 *self.other_analyses,
             ]
@@ -135,18 +139,15 @@ class FakeGitHub:
         if rest == "actions/permissions/workflow":
             return self.workflow
         assert rest == "code-scanning/default-setup"
-        if self.code_scanning["state"] == "configured" and self.code_scanning_delay:
+        if self.code_scanning["state"] != "configured" and self.code_scanning_delay:
             self.code_scanning_delay -= 1
-            return {"state": "not-configured"}
-        if self.code_scanning["state"] == "configured" and self.first_scan_delay:
-            self.first_scan_delay -= 1
-            return self.code_scanning | {"updated_at": None}
+            return {"state": "configured"}
         return self.code_scanning
 
     def _write(self, method: str, rest: str, body: Any) -> None:
         if rest == "rulesets":
             if body["name"] == "main":
-                assert self.code_scanning["state"] == "configured"
+                assert self.code_scanning["state"] == "not-configured"
                 assert self.code_scanning_delay == 0
                 assert self.first_scan_delay == 0
                 assert self.codeql_analysis_ready
@@ -168,7 +169,6 @@ class FakeGitHub:
             self.workflow.update(body)
         else:
             self.code_scanning.update(body)
-            self.code_scanning["updated_at"] = "2026-01-01T00:00:00Z"
 
 
 @pytest.fixture(autouse=True)
@@ -225,7 +225,7 @@ def test_apply_sets_everything_then_a_second_run_changes_nothing() -> None:
 
 
 def test_rulesets_are_applied_after_the_features_they_require() -> None:
-    """CodeQL is on before a ruleset starts requiring its results."""
+    """Default setup is off, and main scanned, before a ruleset requires CodeQL."""
     # Arrange: a new repository.
     github = FakeGitHub()
 
@@ -407,8 +407,8 @@ def test_a_failure_partway_says_settings_may_be_applied(
 
 
 def test_apply_waits_for_code_scanning_to_finish() -> None:
-    """CodeQL finishing after a few reads counts as applied."""
-    # Arrange: GitHub reports CodeQL as off for two reads after the change.
+    """Default setup going off after a few reads counts as applied."""
+    # Arrange: GitHub reports default setup as on for two reads after.
     github = FakeGitHub()
     github.code_scanning_delay = 2
 
@@ -421,8 +421,8 @@ def test_apply_waits_for_code_scanning_to_finish() -> None:
 
 
 def test_apply_waits_for_the_first_scan(capsys: pytest.CaptureFixture[str]) -> None:
-    """Setup reads as configured at once, but the rulesets wait for the scan."""
-    # Arrange: as GitHub does, leave the setup's time empty for a few reads.
+    """The rulesets wait while the CodeQL workflow is still scanning main."""
+    # Arrange: as GitHub does, answer 404 until the first scan is in.
     github = FakeGitHub()
     github.first_scan_delay = 4
 
@@ -432,7 +432,7 @@ def test_apply_waits_for_the_first_scan(capsys: pytest.CaptureFixture[str]) -> N
     # Assert: it said it was waiting, and finished in the same run.
     assert code == 0
     assert github.first_scan_delay == 0
-    assert "Waiting for CodeQL" in capsys.readouterr().out
+    assert "Waiting for the CodeQL workflow" in capsys.readouterr().out
     assert len(github.rulesets) == 4
 
 
@@ -558,15 +558,20 @@ def test_gh_api_tells_not_found_from_other_failures(
         ("codeql_analysis_ready", False, "No successful CodeQL analysis"),
         ("first_scan_delay", 1000, "No successful CodeQL analysis"),
         ("analysis_head", "b" * 40, "No successful CodeQL analysis"),
+        (
+            "analysis_key",
+            "dynamic/github-code-scanning/codeql:analyze",
+            "No successful CodeQL analysis",
+        ),
         ("analysis_error", "extraction failed", "analysis of current main failed"),
     ],
 )
 def test_no_main_analysis_leaves_rulesets_unwritten(
     attribute: str, value: object, reason: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Configured is not enough when CodeQL has no valid current-main analysis."""
-    # Arrange: the expected setup can succeed, but analysis evidence is absent,
-    # obsolete, or unsuccessful.
+    """No rule requires CodeQL before its workflow has analyzed current main."""
+    # Arrange: the settings can be applied, but the analysis is absent, obsolete,
+    # unsuccessful, or from default setup, which doesn't scan forks.
     github = FakeGitHub()
     setattr(github, attribute, value)
 
@@ -575,7 +580,7 @@ def test_no_main_analysis_leaves_rulesets_unwritten(
 
     # Assert: configuration may have changed, but no rule is activated.
     assert code == 1
-    assert github.code_scanning["state"] == "configured"
+    assert github.code_scanning["state"] == "not-configured"
     assert github.rulesets == {}
     assert reason in capsys.readouterr().err
 
@@ -606,20 +611,6 @@ def test_every_run_of_the_check_on_main_must_pass(
     assert bool(github.writes) is (code == 0)
     if conclusion == "failure":
         assert "check run 123456: completed/failure" in capsys.readouterr().err
-
-
-def test_an_analysis_recorded_before_setup_finished_counts() -> None:
-    """GitHub dates a new setup's first analyses before it marks setup finished."""
-    # Arrange: an analysis of the current commit, dated before the setup.
-    github = FakeGitHub()
-    github.analysis_created = "2025-12-31T00:00:00Z"
-
-    # Act: apply.
-    code = run(github, "--apply")
-
-    # Assert: the rulesets were applied.
-    assert code == 0
-    assert len(github.rulesets) == 4
 
 
 def test_unmanaged_ruleset_requires_explicit_acknowledgement(
@@ -750,7 +741,7 @@ def test_disable_updates_before_alerts(tmp_path: Path) -> None:
     [
         {"vulnerability_alerts": False, "automated_security_fixes": True},
         {"vulnerability_alerts": "false"},
-        {"code_scanning_default_setup": {"state": "not-configured"}},
+        {"code_scanning_default_setup": {"state": "configured"}},
     ],
 )
 def test_invalid_switch_settings_refuse_every_write(
@@ -825,6 +816,7 @@ def test_analysis_readiness_checks_the_latest_result_per_category(
             "created_at": created_at,
             "error": error,
             "category": category,
+            "analysis_key": ".github/workflows/codeql.yml:analyze",
         }
     ]
 

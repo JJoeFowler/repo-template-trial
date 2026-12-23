@@ -25,7 +25,10 @@ SETTINGS_DIR = Path(__file__).resolve().parents[2] / ".github" / "settings"
 REQUIRED_CHECK = "all checks"
 REQUIRED_CHECK_APP = 15368  # GitHub Actions, as required by rulesets.json.
 API_VERSION = "2026-03-10"
-# GitHub sets up CodeQL and runs its first scan in the background.
+# The workflow that scans every pull request, forks' included. CodeQL's default setup
+# doesn't scan those, so it's switched off and its results don't count.
+CODEQL_WORKFLOW = ".github/workflows/codeql.yml"
+# GitHub changes CodeQL's setup, and the workflow scans main, in the background.
 CODE_SCANNING_ATTEMPTS = 30
 CODE_SCANNING_WAIT_SECONDS = 10
 # Settings switched on with PUT and off with DELETE, and the path of each.
@@ -339,12 +342,11 @@ def _load_settings(settings_dir: Path) -> tuple[dict[str, Any], list[dict[str, A
         )
         or workflow.get("default_workflow_permissions") not in ("read", "write")
         or type(workflow.get("can_approve_pull_request_reviews")) is not bool
-        or scanning.get("state") != "configured"
-        or scanning.get("query_suite") not in ("default", "extended")
+        or scanning != {"state": "not-configured"}
     ):
         message = (
-            "repository.json: missing or invalid managed setting; this script "
-            "requires default CodeQL setup. Changing scanning mode needs a migration."
+            "repository.json: missing or invalid managed setting. CodeQL's default "
+            f"setup must be not-configured, because {CODEQL_WORKFLOW} scans instead."
         )
         raise SettingsError(message)
     if (
@@ -491,20 +493,15 @@ def _needs_codeql(change: Change) -> bool:
 
 
 def _codeql_analyzed(api: Api, repo: str, head: str) -> bool:
-    """Say whether CodeQL has finished setting up and has analyzed `head`.
+    """Say whether this repository's CodeQL workflow has analyzed `head`.
 
-    GitHub reports a new default setup as configured at once, with no
-    `updated_at` until its first scan is over, and answers 404 while there is
-    no analysis at all. The first analyses are dated before `updated_at`, so the
-    two times aren't compared. This doesn't show that a result came from the
-    newly requested configuration, or that every language was scanned.
+    GitHub answers 404 while there is no analysis at all. Results of CodeQL's
+    default setup don't count: it leaves out pull requests from forks. This
+    doesn't show that every language was scanned.
 
     Raises:
         SettingsError: The newest analysis in some category failed.
     """
-    setup = api("GET", f"repos/{repo}/code-scanning/default-setup", None)
-    if not setup.get("updated_at"):
-        return False
     query = urlencode(
         {"ref": "refs/heads/main", "tool_name": "CodeQL", "per_page": 100}
     )
@@ -518,6 +515,7 @@ def _codeql_analyzed(api: Api, repo: str, head: str) -> bool:
             item.get("ref") != "refs/heads/main"
             or item.get("commit_sha") != head
             or (item.get("tool") or {}).get("name") != "CodeQL"
+            or not str(item.get("analysis_key")).startswith(f"{CODEQL_WORKFLOW}:")
         ):
             continue
         category = item["category"]
@@ -543,19 +541,22 @@ def _wait_for_codeql(
     """Refuse to require CodeQL's results before it has analyzed main.
 
     Otherwise a scan that never works would block the very pull request that
-    would fix it. A first scan takes a minute or two, so wait for it.
+    would fix it. A scan takes a minute or two, so wait for it.
     """
     if _codeql_analyzed(api, repo, head):
         return
-    print("Waiting for CodeQL to scan main; a first scan takes a minute or two ...")
+    print(
+        "Waiting for the CodeQL workflow to scan main; a scan takes a minute or two. "
+        "If its last run failed because default setup was on, rerun it now ..."
+    )
     for _ in range(CODE_SCANNING_ATTEMPTS):
         sleep(CODE_SCANNING_WAIT_SECONDS)
         if _codeql_analyzed(api, repo, head):
             return
     message = (
-        "No successful CodeQL analysis confirmed for current main. "
+        f"No successful CodeQL analysis of current main from {CODEQL_WORKFLOW}. "
         "Repository settings may be applied, but rulesets were not changed. "
-        "Wait for analysis or inspect Code scanning, then run again."
+        "Look at that workflow's runs, rerun it on main, then run this again."
     )
     raise SettingsError(message)
 
@@ -734,5 +735,3 @@ def main(argv: Sequence[str] | None = None, api: Api = gh_api) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
-# Trial change to a tool.

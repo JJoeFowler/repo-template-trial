@@ -14,7 +14,8 @@
 #
 # It runs on every change, documentation included, because the ruleset waits for a
 # result each time. It has no schedule: GitHub switches off a scheduled workflow after
-# 60 days without activity, and pull requests would then wait forever.
+# 60 days without activity, and pull requests would then wait forever. To apply newer
+# queries to unchanged code, run it by hand from the Actions tab.
 #
 # A pull request from a fork gets a read-only token. GitHub accepts its scan results
 # all the same, so nothing here needs a secret or pull_request_target.

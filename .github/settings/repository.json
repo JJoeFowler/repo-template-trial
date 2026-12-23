@@ -18,7 +18,6 @@
     "can_approve_pull_request_reviews": false
   },
   "code_scanning_default_setup": {
-    "state": "configured",
-    "query_suite": "default"
+    "state": "not-configured"
   }
 }
