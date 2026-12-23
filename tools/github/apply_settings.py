@@ -734,3 +734,5 @@ def main(argv: Sequence[str] | None = None, api: Api = gh_api) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# Trial change to a tool.
