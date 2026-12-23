@@ -49,3 +49,5 @@ The governance files are at the root: [CONTRIBUTING.md](CONTRIBUTING.md), [AGENT
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Joe Fowler. Material from other sources keeps its own terms, stated with it: the [Code of Conduct](CODE_OF_CONDUCT.md) is adapted from the Contributor Covenant, under its Creative Commons license.
+
+This repository is a trial.
