@@ -25,7 +25,7 @@ SETTINGS_DIR = Path(__file__).resolve().parents[2] / ".github" / "settings"
 REQUIRED_CHECK = "all checks"
 REQUIRED_CHECK_APP = 15368  # GitHub Actions, as required by rulesets.json.
 API_VERSION = "2026-03-10"
-# GitHub configures CodeQL's default setup in the background.
+# GitHub sets up CodeQL and runs its first scan in the background.
 CODE_SCANNING_ATTEMPTS = 30
 CODE_SCANNING_WAIT_SECONDS = 10
 # Settings switched on with PUT and off with DELETE, and the path of each.
@@ -490,20 +490,28 @@ def _needs_codeql(change: Change) -> bool:
     )
 
 
-def _check_codeql_analysis(api: Api, repo: str, head: str) -> None:
-    """Refuse to activate CodeQL merge protection before a real main analysis.
+def _codeql_analyzed(api: Api, repo: str, head: str) -> bool:
+    """Say whether CodeQL has finished setting up and has analyzed `head`.
 
-    Configured default setup is not itself a successful analysis. The analysis
-    must be of the current commit, but its time isn't compared with the setup's,
-    because the API does not guarantee the order of those timestamps. This
-    does not establish that a result used the newly requested configuration,
-    scan completeness across languages, or future PR behavior; the
-    hosted fork and documentation-only trials remain necessary.
+    GitHub reports a new default setup as configured at once, with no
+    `updated_at` until its first scan is over, and answers 404 while there is
+    no analysis at all. The first analyses are dated before `updated_at`, so the
+    two times aren't compared. This doesn't show that a result came from the
+    newly requested configuration, or that every language was scanned.
+
+    Raises:
+        SettingsError: The newest analysis in some category failed.
     """
+    setup = api("GET", f"repos/{repo}/code-scanning/default-setup", None)
+    if not setup.get("updated_at"):
+        return False
     query = urlencode(
         {"ref": "refs/heads/main", "tool_name": "CodeQL", "per_page": 100}
     )
-    analyses = api("GET", f"repos/{repo}/code-scanning/analyses?{query}", None)
+    try:
+        analyses = api("GET", f"repos/{repo}/code-scanning/analyses?{query}", None)
+    except NotFoundError:
+        return False
     latest: dict[str, Any] = {}
     for item in analyses:
         if (
@@ -519,13 +527,37 @@ def _check_codeql_analysis(api: Api, repo: str, head: str) -> None:
             or item["created_at"] > latest[category]["created_at"]
         ):
             latest[category] = item
-    if not latest or any(item.get("error") != "" for item in latest.values()):
+    if any(item.get("error") != "" for item in latest.values()):
         message = (
-            "No successful CodeQL analysis confirmed for current main. "
-            "Repository settings may be applied, but rulesets were not changed. "
-            "Wait for analysis or inspect Code scanning, then run again."
+            "CodeQL's analysis of current main failed. Repository settings may be "
+            "applied, but rulesets were not changed. Look at Code scanning on "
+            "GitHub, fix the cause, then run again."
         )
         raise SettingsError(message)
+    return bool(latest)
+
+
+def _wait_for_codeql(
+    api: Api, repo: str, head: str, sleep: Callable[[float], None]
+) -> None:
+    """Refuse to require CodeQL's results before it has analyzed main.
+
+    Otherwise a scan that never works would block the very pull request that
+    would fix it. A first scan takes a minute or two, so wait for it.
+    """
+    if _codeql_analyzed(api, repo, head):
+        return
+    print("Waiting for CodeQL to scan main; a first scan takes a minute or two ...")
+    for _ in range(CODE_SCANNING_ATTEMPTS):
+        sleep(CODE_SCANNING_WAIT_SECONDS)
+        if _codeql_analyzed(api, repo, head):
+            return
+    message = (
+        "No successful CodeQL analysis confirmed for current main. "
+        "Repository settings may be applied, but rulesets were not changed. "
+        "Wait for analysis or inspect Code scanning, then run again."
+    )
+    raise SettingsError(message)
 
 
 def _write_changes(api: Api, changes: Sequence[Change]) -> None:
@@ -576,7 +608,7 @@ def apply(
     if current:
         head = check_ready(api, repo)
         if any(_needs_codeql(change) for change in current):
-            _check_codeql_analysis(api, repo, head)
+            _wait_for_codeql(api, repo, head, sleep)
         # Install the non-main rules first; the merge-blocking rule comes last.
         ordered = sorted(
             current, key=lambda change: change.body.get("target") == "branch"

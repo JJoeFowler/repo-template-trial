@@ -53,6 +53,7 @@ class FakeGitHub:
         self.ignored: set[str] = set()
         self.refused: set[str] = set()
         self.code_scanning_delay = 0
+        self.first_scan_delay = 0
         self.writes: list[tuple[str, str]] = []
         self.rulesets: dict[int, dict[str, Any]] = {}
         self.switches: set[str] = set()
@@ -102,7 +103,7 @@ class FakeGitHub:
             }
         if rest.startswith("code-scanning/analyses?"):
             if not self.codeql_analysis_ready or self.code_scanning_delay:
-                return []
+                raise settings.NotFoundError(rest)
             return [
                 {
                     "ref": "refs/heads/main",
@@ -137,6 +138,9 @@ class FakeGitHub:
         if self.code_scanning["state"] == "configured" and self.code_scanning_delay:
             self.code_scanning_delay -= 1
             return {"state": "not-configured"}
+        if self.code_scanning["state"] == "configured" and self.first_scan_delay:
+            self.first_scan_delay -= 1
+            return self.code_scanning | {"updated_at": None}
         return self.code_scanning
 
     def _write(self, method: str, rest: str, body: Any) -> None:
@@ -144,6 +148,7 @@ class FakeGitHub:
             if body["name"] == "main":
                 assert self.code_scanning["state"] == "configured"
                 assert self.code_scanning_delay == 0
+                assert self.first_scan_delay == 0
                 assert self.codeql_analysis_ready
                 assert self.analysis_head == self.head
                 assert self.analysis_error == ""
@@ -164,6 +169,12 @@ class FakeGitHub:
         else:
             self.code_scanning.update(body)
             self.code_scanning["updated_at"] = "2026-01-01T00:00:00Z"
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the number of tries for CodeQL, but not the time between them."""
+    monkeypatch.setattr(settings, "CODE_SCANNING_WAIT_SECONDS", 0)
 
 
 def run(github: FakeGitHub, *extra: str) -> int:
@@ -395,14 +406,11 @@ def test_a_failure_partway_says_settings_may_be_applied(
     assert "may already be applied" in capsys.readouterr().err
 
 
-def test_apply_waits_for_code_scanning_to_finish(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_apply_waits_for_code_scanning_to_finish() -> None:
     """CodeQL finishing after a few reads counts as applied."""
     # Arrange: GitHub reports CodeQL as off for two reads after the change.
     github = FakeGitHub()
     github.code_scanning_delay = 2
-    monkeypatch.setattr(settings, "CODE_SCANNING_WAIT_SECONDS", 0)
 
     # Act: apply.
     code = run(github, "--apply")
@@ -410,6 +418,22 @@ def test_apply_waits_for_code_scanning_to_finish(
     # Assert: it waited, then succeeded.
     assert code == 0
     assert github.code_scanning_delay == 0
+
+
+def test_apply_waits_for_the_first_scan(capsys: pytest.CaptureFixture[str]) -> None:
+    """Setup reads as configured at once, but the rulesets wait for the scan."""
+    # Arrange: as GitHub does, leave the setup's time empty for a few reads.
+    github = FakeGitHub()
+    github.first_scan_delay = 4
+
+    # Act: apply once.
+    code = run(github, "--apply")
+
+    # Assert: it said it was waiting, and finished in the same run.
+    assert code == 0
+    assert github.first_scan_delay == 0
+    assert "Waiting for CodeQL" in capsys.readouterr().out
+    assert len(github.rulesets) == 4
 
 
 def test_a_setting_that_does_not_take_fails_the_run(
@@ -420,7 +444,6 @@ def test_a_setting_that_does_not_take_fails_the_run(
     github = FakeGitHub()
     github.ignored = {"code-scanning"}
     monkeypatch.setattr(settings, "CODE_SCANNING_ATTEMPTS", 2)
-    monkeypatch.setattr(settings, "CODE_SCANNING_WAIT_SECONDS", 0)
 
     # Act: apply.
     code = run(github, "--apply")
@@ -530,15 +553,16 @@ def test_gh_api_tells_not_found_from_other_failures(
 
 
 @pytest.mark.parametrize(
-    ("attribute", "value"),
+    ("attribute", "value", "reason"),
     [
-        ("codeql_analysis_ready", False),
-        ("analysis_head", "b" * 40),
-        ("analysis_error", "extraction failed"),
+        ("codeql_analysis_ready", False, "No successful CodeQL analysis"),
+        ("first_scan_delay", 1000, "No successful CodeQL analysis"),
+        ("analysis_head", "b" * 40, "No successful CodeQL analysis"),
+        ("analysis_error", "extraction failed", "analysis of current main failed"),
     ],
 )
 def test_no_main_analysis_leaves_rulesets_unwritten(
-    attribute: str, value: object, capsys: pytest.CaptureFixture[str]
+    attribute: str, value: object, reason: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Configured is not enough when CodeQL has no valid current-main analysis."""
     # Arrange: the expected setup can succeed, but analysis evidence is absent,
@@ -553,7 +577,7 @@ def test_no_main_analysis_leaves_rulesets_unwritten(
     assert code == 1
     assert github.code_scanning["state"] == "configured"
     assert github.rulesets == {}
-    assert "No successful CodeQL analysis" in capsys.readouterr().err
+    assert reason in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("conclusion", "code"), [("success", 0), ("failure", 1)])
@@ -585,7 +609,7 @@ def test_every_run_of_the_check_on_main_must_pass(
 
 
 def test_an_analysis_recorded_before_setup_finished_counts() -> None:
-    """GitHub doesn't promise the first analysis is dated after setup finished."""
+    """GitHub dates a new setup's first analyses before it marks setup finished."""
     # Arrange: an analysis of the current commit, dated before the setup.
     github = FakeGitHub()
     github.analysis_created = "2025-12-31T00:00:00Z"
