@@ -8,3 +8,5 @@ repo-template-trial has a single maintainer and no paid support, so the way to g
 - **A problem with someone's behavior in the project:** see the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 A second trial line.
+
+A third trial line.
