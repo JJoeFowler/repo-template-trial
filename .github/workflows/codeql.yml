@@ -1,0 +1,81 @@
+# CodeQL, GitHub's security scan: one workflow for every language in the repository.
+#
+# Why a workflow, not CodeQL's default setup. The main branch's ruleset requires
+# CodeQL's results on every pull request. Default setup doesn't scan pull requests from
+# forks, so an outside contributor's change would wait for results that never come.
+# This workflow scans every pull request, wherever it's from. Default setup must stay
+# off, because GitHub refuses this workflow's results while it's on;
+# .github/settings/repository.json keeps it off.
+#
+# What it scans. Python and GitHub Actions always, because every repository made from
+# the template has tools and workflows. C# and JavaScript or TypeScript as soon as a
+# file of theirs is tracked, because CodeQL fails on a language with nothing to scan.
+# It doesn't support PowerShell; the CI workflow checks that.
+#
+# It runs on every change, documentation included, because the ruleset waits for a
+# result each time. It has no schedule: GitHub switches off a scheduled workflow after
+# 60 days without activity, and pull requests would then wait forever.
+#
+# A pull request from a fork gets a read-only token. GitHub accepts its scan results
+# all the same, so nothing here needs a secret or pull_request_target.
+
+name: CodeQL
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Adds a "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in the CI workflow: a newer push to a pull request replaces its earlier run, and
+# every commit on main gets its own result.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  analyze:
+    name: security scan (CodeQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # To upload the results, and to read this run's status while doing it.
+      security-events: write
+      actions: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the languages to scan
+        id: languages
+        run: |
+          languages=python,actions
+          if [[ -n "$(git ls-files '*.cs')" ]]; then
+            languages+=,csharp
+          fi
+          if [[ -n "$(git ls-files '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts')" ]]; then
+            languages+=,javascript-typescript
+          fi
+          echo "languages=$languages" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Start CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ steps.languages.outputs.languages }}
+          # Every language here is read from its source, so nothing is built.
+          build-mode: none
+
+      - name: Scan, and upload the results
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
