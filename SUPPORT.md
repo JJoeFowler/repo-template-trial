@@ -10,3 +10,5 @@ repo-template-trial has a single maintainer and no paid support, so the way to g
 A second trial line.
 
 A third trial line.
+
+A line proposed from a fork.
