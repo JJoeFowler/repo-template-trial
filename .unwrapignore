@@ -1,0 +1,21 @@
+# The list of Markdown files exempt from the unwrap check.
+#
+# CI checks every tracked Markdown file with unwrap-markdown, which fails if any
+# paragraph is hard-wrapped (see docs/style/content.md). A file listed here is
+# exempt from that check and from the trailing-space check, never from the link
+# check. List a file only when joining its lines would be wrong: text copied
+# verbatim from elsewhere that must stay byte for byte as published, a generated
+# file, or a test fixture whose exact bytes matter.
+#
+# The format is .gitignore's: one pattern per line, a trailing / for a folder and
+# everything in it, * and ** as wildcards, and ! to re-include a file. Patterns come
+# in groups, each starting with comment lines saying why its files are exempt, and a
+# blank line ends a group. CI refuses a pattern with no comment above it, and one
+# that matches no tracked Markdown file. A ! pattern needs a comment too, but is
+# never tested for a match on its own, because it only narrows other patterns. For example:
+#
+#   # Fixtures for the parser tests: their exact line breaks are the test input.
+#   python/tests/fixtures/**/*.md
+#
+# Nothing in the template needs an exemption: every Markdown file it provides,
+# CODE_OF_CONDUCT.md included, already passes the check.

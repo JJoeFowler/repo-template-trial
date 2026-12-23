@@ -1,0 +1,37 @@
+# Dependabot proposes updates to pinned versions as ordinary pull requests, which go
+# through the same review and checks as any other change; it never merges anything
+# itself. See "Supply-chain rules for the workflows" in the commit message guide.
+#
+# Each ecosystem is checked once a week, and its minor and patch updates arrive
+# together as one grouped pull request, so a week's bumps are reviewed and checked
+# once. A major update still opens a pull request of its own, since it's the kind
+# that can break something and needs its own review. Security updates, which
+# the repository's settings turn on, aren't grouped or delayed: each one opens
+# as soon as Dependabot finds it.
+
+version: 2
+
+updates:
+  # The SHA-pinned actions in .github/workflows/.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The repository tools' locked development dependencies, in tools/uv.lock.
+  - package-ecosystem: uv
+    directory: /tools
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    groups:
+      tools:
+        patterns: ["*"]
+        update-types: [minor, patch]

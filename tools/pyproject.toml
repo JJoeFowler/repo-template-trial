@@ -1,0 +1,51 @@
+# The repository's own development tools: small Python scripts that check its Markdown,
+# apply its GitHub settings, decide which CI jobs run. Nothing here is
+# published. The Markdown check reads Markdown with markdown-it-py, an MIT-licensed
+# CommonMark parser, and the CI decision reads the template answers with PyYAML, also
+# MIT; everything else is the standard library. This file gives
+# them, their tests, and the development tools a locked environment.
+
+[project]
+name = "repository-tools"
+version = "0"
+description = "Development-only tools that check this repository's docs and settings."
+requires-python = ">=3.12"
+dependencies = [
+    "markdown-it-py>=4.4.0",
+    "pyyaml>=6.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "ruff>=0.11",
+    "types-pyyaml>=6.0.12",
+]
+
+[tool.uv]
+# Not a package: uv installs the development tools and nothing else.
+package = false
+
+[tool.ruff.lint]
+# The rule families docs/style/python.md requires of every package.
+select = [
+    "E", "W", "F", "I", "N", "D", "UP", "B", "RUF", "S", "BLE", "TRY", "G", "PTH",
+    "DTZ", "PT",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Tests check results with plain assert statements, which is how pytest is meant to be
+# used; S101 is about asserts in shipped code, which Python can strip with -O.
+"*/tests/*.py" = ["S101"]
+
+[tool.mypy]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["ci/tests", "github/tests", "markdown/tests"]
+# importlib mode lets two test folders hold test files without making either a package.
+addopts = ["--import-mode=importlib"]

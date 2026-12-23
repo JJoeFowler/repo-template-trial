@@ -1,0 +1,26 @@
+# Store ordinary text files with LF line endings, and check them out with LF on
+# every system, whatever each person's Git settings say, so every editor and tool
+# sees the same bytes. Git still decides for itself which files are text.
+* text=auto eol=lf
+
+# Windows batch files need CRLF line endings to run reliably, so they're checked
+# out that way on every machine, matching .editorconfig.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Test fixtures are stored exactly as written, byte for byte. Some may
+# deliberately contain particular line endings or trailing spaces, and
+# normalizing them would destroy what the tests check.
+**/tests/fixtures/** -text
+
+# Files that are never text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.nupkg binary
+*.snk binary
+*.tgz binary

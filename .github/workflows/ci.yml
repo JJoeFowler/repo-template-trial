@@ -1,0 +1,193 @@
+# The repository's checks: one workflow for every language and for the documentation.
+#
+# Every repository made from the template has the same layout, with each kind of
+# material in its own top-level folder: content/ for the writing and notes a
+# repository exists to hold, docs/ for its own documentation, tools/ for its
+# development tools, and a folder for each language the repository uses. This workflow
+# has a job for each of those languages. The Markdown and tools jobs run on every
+# change.
+#
+# How it decides. The first job, "decide which checks run", runs
+# tools/ci/decide_jobs.py, which lists the files the pull request or push changed by
+# comparing with its base commit. A language's job runs when its project exists and
+# the change touches a file in its folder, or any file outside the language folders
+# that isn't Markdown, such as test data two languages read. A folder holding only its
+# placeholder README has no project yet, so its job is skipped. On a manual run from
+# the Actions tab, or when there's no base to compare with, every language whose
+# project exists runs.
+#
+# Failing closed. A skipped job passes the gate, so the decision fails, rather than
+# skips, when the repository contradicts its template answers or changes them in a way
+# an update must not: the answers file and this workflow disagree; a language was
+# removed, or the kind or license changed, since the base commit; a whole project was
+# deleted; a language folder holds files but no complete project (a deleted manifest
+# or lockfile); files sit in the folder of a language the repository doesn't have;
+# content/ is in a code repository; or the tools project is missing. decide_jobs.py
+# documents each rule.
+#
+# Why one workflow, filtered inside. A workflow filtered out with "on: paths:" never
+# starts, and a pull request that requires one of its checks waits forever. So this
+# workflow always starts, the filtering happens inside it, and the last job, "all
+# checks", reports one result for everything: it passes when every other job passed
+# or was skipped, and fails otherwise. "all checks" is the only status check the
+# main branch's ruleset requires, so jobs can be added here without touching the
+# ruleset; its name must stay stable. The commit message guide's "One required check"
+# section explains the design and the cases where a check can still be left pending.
+#
+# Supply-chain rules (see the same guide): every action is pinned to a full commit
+# SHA, with its version in a comment, so a moved tag can't change what runs;
+# Dependabot proposes updates to the pins as ordinary pull requests. The workflow can
+# only read the repository, checkouts leave no credentials behind, and no job has
+# secrets. Dependencies are installed exactly as each lockfile records them; the
+# runner images, uv, and the newest Node.js long-term-support line still move.
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  # Adds a "Run workflow" button on the Actions tab, to run every check by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the run it replaces, so only the
+# latest commit's result is reported. Runs on main are never cancelled: each merged
+# commit gets its own complete result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Bash with pipefail everywhere, unless a job says otherwise, so a failure anywhere in
+# a pipeline fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    name: decide which checks run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history, so the base commit is there to compare with.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # The kind, license, and languages are the template answers this workflow was
+      # rendered from. decide_jobs.py checks them against .copier-answers.yml, checks
+      # what changed since the base commit (a pull request's base, or the commit
+      # before a push; none on a manual run), and fails on any contradiction.
+      - name: Decide which jobs run, and check the repository against its answers
+        id: decide
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REVISION: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: >-
+          uv run --locked --no-dev --project tools
+          python tools/ci/decide_jobs.py
+          --kind documentation --license mit --languages
+          --event "$EVENT_NAME" --base-revision "$BASE_REVISION"
+
+  markdown:
+    name: markdown (unwrapped, no trailing spaces, links resolve)
+    # Every change, whatever it touches: Markdown can be anywhere in the repository.
+    # Linux only: the checks read text and give the same answer on every system.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Its own folder, so the tool's checkout below sits beside it rather than
+          # inside it, and only this repository's files are checked.
+          path: repository
+          persist-credentials: false
+
+      - name: Check out unwrap-markdown (python-text-tools v0.2.0)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: JJoeFowler/python-text-tools
+          # The commit tagged v0.2.0, the first release with --check. The tool's rules
+          # change here only when this pin is changed in a reviewed commit, never
+          # because python-text-tools moved on.
+          ref: 39a89044349b92ba962331c81e05d97fecdb14b9 # v0.2.0
+          path: python-text-tools
+          persist-credentials: false
+
+      - name: Install uv
+        # uv supplies the Python versions and the tools' locked environment.
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # One script runs all three checks, the same one CONTRIBUTING.md gives for local
+      # use: unwrap-markdown's --check and the trailing-whitespace check on every
+      # tracked Markdown file not listed in .unwrapignore, and the link check on every
+      # tracked Markdown file. It changes nothing, and its log names every problem and
+      # how to fix it. See docs/style/content.md.
+      - name: Check the Markdown
+        working-directory: repository
+        run: >-
+          uv run --locked --no-dev --project tools
+          python tools/markdown/check_markdown.py
+          --unwrap-markdown ../python-text-tools/unwrap-markdown/src/unwrap_markdown.py
+
+  tools:
+    name: repository tools (tests, lint, types)
+    # Every change: the tools are cheap to check, and every repository has them.
+    # Linux only: the tools read and write text files and behave the same everywhere.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install the locked development tools
+        run: uv sync --locked
+      - name: Check formatting
+        run: uv run --locked ruff format --check .
+      - name: Lint
+        run: uv run --locked ruff check .
+      - name: Check types
+        run: uv run --locked mypy .
+      - name: Run the tests
+        run: uv run --locked pytest
+
+  all-checks:
+    name: all checks
+    needs: [changes, markdown, tools]
+    # Runs even when a job it waits on failed or was skipped, so it always reports.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job passed or was skipped
+        env:
+          JOB_RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $JOB_RESULTS"
+          for job_result in $JOB_RESULTS; do
+            case "$job_result" in
+              success | skipped) ;;
+              *)
+                echo "::error::A job ended with '$job_result'; see its log above."
+                exit 1
+                ;;
+            esac
+          done

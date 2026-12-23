@@ -1,0 +1,16 @@
+# Written by Copier, which made this repository from the maintainer's repository
+# template. It records the template version and the answers, so `copier update`
+# can apply later template changes. Never edit it by hand; Copier rewrites it.
+_commit: v0.1.2
+_src_path: gh:JJoeFowler/repo-template
+contact_email: 20605961+JJoeFowler@users.noreply.github.com
+copyright_year: 2026
+dated_file_time_zone: UTC
+github_owner: JJoeFowler
+languages: []
+license: mit
+maintainer_label: JOE
+maintainer_name: Joe Fowler
+project_description: Throwaway trial of the repo-template settings. Safe to delete.
+project_name: repo-template-trial
+repo_kind: documentation

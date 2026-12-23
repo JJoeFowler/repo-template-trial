@@ -1,0 +1,24 @@
+{
+  "repository": {
+    "allow_merge_commit": false,
+    "allow_squash_merge": true,
+    "allow_rebase_merge": true,
+    "allow_auto_merge": false,
+    "delete_branch_on_merge": false,
+    "security_and_analysis": {
+      "secret_scanning": { "status": "enabled" },
+      "secret_scanning_push_protection": { "status": "enabled" }
+    }
+  },
+  "vulnerability_alerts": true,
+  "automated_security_fixes": true,
+  "private_vulnerability_reporting": true,
+  "workflow_permissions": {
+    "default_workflow_permissions": "read",
+    "can_approve_pull_request_reviews": false
+  },
+  "code_scanning_default_setup": {
+    "state": "configured",
+    "query_suite": "default"
+  }
+}

@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something repo-template-trial should do, or a question it should answer.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Explaining the problem behind it helps most, because there may be more than one way to solve it.
+
+        This issue is public: leave out anything personal.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need, and why
+      description: The problem you're trying to solve, or the question you couldn't find answered.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: An example
+      description: An input, a command, or a passage that shows what you mean, with anything personal removed.
+      render: text
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered

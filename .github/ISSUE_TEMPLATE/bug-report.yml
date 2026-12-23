@@ -1,0 +1,54 @@
+name: Bug report
+description: Something doesn't work as documented, or something in the writing is wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. If it's a security problem, don't use this form: report it privately, as SECURITY.md describes.
+
+        This issue is public: leave out anything personal, such as private paths, names, or text from private conversations.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      # The repository's top-level parts. Name its own parts instead if that's
+      # clearer to someone reporting a bug.
+      options:
+        - The content
+        - The documentation or the repository itself
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "0.1.0"
+  - type: textarea
+    id: what-you-did
+    attributes:
+      label: What you did
+      description: The code you ran, the command you used, or the file you read, as small as you can make it while still showing the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include the full error message, if there was one.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Your operating system, and the language version you used, if it matters.
+      placeholder: "Ubuntu 24.04, Python 3.13.1"

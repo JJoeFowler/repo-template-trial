@@ -1,0 +1,5 @@
+# The maintainer is asked to review every pull request, whatever it touches.
+# Required reviews from code owners stay off in the ruleset: with a single
+# maintainer, GitHub doesn't let the author of a pull request approve it, so
+# requiring an owner's approval would block the maintainer's own pull requests.
+* @JJoeFowler

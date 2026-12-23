@@ -1,0 +1,57 @@
+# EditorConfig shared by every repository made from the maintainer's repository template.
+# https://editorconfig.org
+#
+# Text policy: every file is UTF-8 without a byte order mark, with LF line endings. This is a public, cross-platform
+# repository; .gitattributes normalizes line endings to LF in the index, and the few Windows-only file types that need
+# CRLF are listed below.
+#
+# Each language and data format follows its community's conventional settings. The sections for Python,
+# TypeScript, PowerShell, and the data formats are in every repository, since tools and data files can use them
+# anywhere; the C# sections come last, and only where C# is used, so the C# settings guide's line numbers
+# don't depend on the other languages.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# Python: PEP 8 four-space indentation; 88 columns is the Black and Ruff formatter default.
+[*.{py,pyi}]
+indent_size = 4
+max_line_length = 88
+
+# TypeScript, JavaScript, JSON and YAML: two-space indentation and Prettier's default 80-column print width.
+[*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json,jsonc,yml,yaml}]
+indent_size = 2
+max_line_length = 80
+
+# PowerShell: four-space indentation; 115 columns is the limit recommended by the PowerShell Practice and Style guide.
+[*.{ps1,psm1,psd1}]
+indent_size = 4
+max_line_length = 115
+
+# Markdown: prose is written one paragraph per line, so there is no line-length limit. Trailing whitespace is still
+# trimmed: hard line breaks are written with a backslash, never with two invisible trailing spaces.
+[*.md]
+max_line_length = off
+
+# Windows batch files need CRLF line endings to run reliably.
+[*.{cmd,bat}]
+end_of_line = crlf
+
+
+# Test fixtures are kept exactly as written, byte for byte, as .gitattributes also says:
+# their line endings, trailing spaces, and final newline may be what a test checks.
+[**/tests/fixtures/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset
+max_line_length = unset

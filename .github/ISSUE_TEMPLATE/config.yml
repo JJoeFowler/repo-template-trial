@@ -1,0 +1,11 @@
+# Every issue starts from one of the forms in this folder, so each report
+# arrives with what's needed to act on it. Security problems must never be
+# reported in a public issue, so the chooser sends them to private reporting.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/JJoeFowler/repo-template-trial/security/advisories/new
+    about: Report it privately, never in a public issue. SECURITY.md explains what counts and what happens next.
+  - name: How to get help
+    url: https://github.com/JJoeFowler/repo-template-trial/blob/main/SUPPORT.md
+    about: Where each kind of question goes.
